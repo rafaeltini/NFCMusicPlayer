@@ -1,37 +1,43 @@
+//================================================================================================
+// WEBSERVER SETUP
+//================================================================================================
+/**
+ * @brief Initializes and configures the asynchronous web server and its API endpoints.
+ */
 void initWebserver() {
 
-  // Serve static files in the WEBUI_FOLDER
+  //----------------------------------------------------------------------------------------------
+  // Serve Static Files
+  //----------------------------------------------------------------------------------------------
+  // Serve the web UI files (HTML, CSS, JS) from the SD card
   server.serveStatic("/", SD, WEBUI_FOLDER).setDefaultFile("index.html");
   
-  // Serve /uid endpoint
+  //----------------------------------------------------------------------------------------------
+  // API Endpoint: GET /tagid
+  //----------------------------------------------------------------------------------------------
+  // Returns the ID of the currently present NFC tag, or an empty string if no tag is found.
   server.on("/tagid", HTTP_GET, [](AsyncWebServerRequest *request) {
-
-    // Prepare JSON response
     AsyncResponseStream *response = request->beginResponseStream("application/json");
     StaticJsonDocument<100> doc;
-
-    // return the current tagID (or empty if no tag is present)
     if(nfcPresent) doc["tagid"] = tagID;
     else doc["tagid"] = "";
     serializeJson(doc, *response);
     request->send(response);
   });
 
-  // Serve /songs endpoint
+  //----------------------------------------------------------------------------------------------
+  // API Endpoint: GET /songs
+  //----------------------------------------------------------------------------------------------
+  // Returns a JSON array of all song filenames found in the /music folder on the SD card.
   server.on("/songs", HTTP_GET, [](AsyncWebServerRequest *request) {
-
-    // Prepare JSON response
     AsyncResponseStream *response = request->beginResponseStream("application/json");
     StaticJsonDocument<1000> songDoc;
-    
-    // return the list of the songs in the MUSIC_FOLDER
     File musicFolder = SD.open(MUSIC_FOLDER);
     if(musicFolder) {
       File musicFile = musicFolder.openNextFile();
       while(musicFile) {
         if(!musicFile.isDirectory()) {
-          String songName(musicFile.name());
-          songDoc.add(songName);
+          songDoc.add(String(musicFile.name()));
         }
         musicFile = musicFolder.openNextFile();
       }
@@ -40,13 +46,13 @@ void initWebserver() {
     request->send(response);
   });
 
-    // Serve /mappings endpoint
+  //----------------------------------------------------------------------------------------------
+  // API Endpoint: GET /mappings
+  //----------------------------------------------------------------------------------------------
+  // Returns a JSON array of all current tag-to-song mappings.
   server.on("/mappings", HTTP_GET, [](AsyncWebServerRequest *request) {
-
-    // Prepare JSON response
     AsyncResponseStream *response = request->beginResponseStream("application/json");
     StaticJsonDocument<1000> mappingDoc;
-    
     for(int i = 0; i < mappings.getSize(); i++) {
       JsonObject mappingObject = mappingDoc.createNestedObject();
       mappingObject["tagid"] = mappings[i].tagid;
@@ -56,62 +62,57 @@ void initWebserver() {
     request->send(response);
   });
 
-  // Serve /addmapping endpoint
+  //----------------------------------------------------------------------------------------------
+  // API Endpoint: POST /addmapping
+  //----------------------------------------------------------------------------------------------
+  // Adds a new tag-to-song mapping. Expects a JSON body like: {"tagid":"...", "song":"..."}
   AsyncCallbackJsonWebHandler* addmappingHandler = new AsyncCallbackJsonWebHandler("/addmapping", [](AsyncWebServerRequest *request, JsonVariant &json) {
-
-    // Prepare JSON response
     AsyncResponseStream *response = request->beginResponseStream("application/json");    
     StaticJsonDocument<100> doc; 
-
-    // Get the new mapping
     JsonObject jsonObj = json.as<JsonObject>();
-    String newTagID = jsonObj["tagid"];
-    String newSong = jsonObj["song"];
 
-    // Add new mapping if we still have space
-    doc["result"] = "NOSPACE";
+    doc["result"] = "NOSPACE"; // Default to no space available
     if(mappings.getSize() < MAX_SLOTS) {
       mapping newMapping;
-      newMapping.tagid = newTagID;
-      newMapping.song = newSong;
+      newMapping.tagid = jsonObj["tagid"].as<String>();
+      newMapping.song = jsonObj["song"].as<String>();
       mappings.add(newMapping);
-      saveMappings();
+      saveMappings(); // Save changes to SD card
       doc["result"] = "OK";  
     }
 
-    // Send response
     serializeJson(doc, *response);
     request->send(response);
   });
   server.addHandler(addmappingHandler);
 
-  // Serve /delmapping endpoint
+  //----------------------------------------------------------------------------------------------
+  // API Endpoint: POST /delmapping
+  //----------------------------------------------------------------------------------------------
+  // Deletes a mapping by its tag ID. Expects a JSON body like: {"tagid":"..."}
   AsyncCallbackJsonWebHandler* delmappingHandler = new AsyncCallbackJsonWebHandler("/delmapping", [](AsyncWebServerRequest *request, JsonVariant &json) {
-    
-    // Prepare JSON response
     AsyncResponseStream *response = request->beginResponseStream("application/json");    
     StaticJsonDocument<100> doc;  
-    
-    // Get TagID
     JsonObject jsonObj = json.as<JsonObject>();
-    String delTagID = jsonObj["tagid"];
+    String delTagID = jsonObj["tagid"].as<String>();
 
-    // Check if TagID is present in the mappings list, if so remove the mapping
-    doc["result"] = "NOTFOUND";
+    doc["result"] = "NOTFOUND"; // Default to not found
     for(int i = 0; i < mappings.getSize(); i++) {
       if(delTagID.equals(mappings[i].tagid)) {
         mappings.remove(i);
-        saveMappings();
+        saveMappings(); // Save changes to SD card
         doc["result"] = "OK";
+        break; // Exit loop once found and removed
       }
     }
 
-    // Send response
     serializeJson(doc, *response);
     request->send(response);
   });
   server.addHandler(delmappingHandler);
 
-  // Start the webserver
+  //----------------------------------------------------------------------------------------------
+  // Start Server
+  //----------------------------------------------------------------------------------------------
   server.begin();
 }
